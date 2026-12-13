@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>學生隨身記帳小工具（雲端同步＋CSV報表）</title>
+    <style>
+        * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background-color: #f7f9fc; margin: 0; padding: 16px; color: #333; }
+        .container { max-width: 520px; margin: 0 auto; background: #fff; padding: 20px; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+        h2 { margin: 0 0 14px; font-size: 1.25rem; color: #1e293b; text-align: center; }
+        h3 { margin: 0 0 10px; font-size: 1rem; color: #1e293b; }
+
+        .sync-box { background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 12px; padding: 12px; margin-bottom: 14px; }
+        .sync-title { font-size: 0.84rem; font-weight: 700; color: #0369a1; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+        .sync-status { font-size: 0.75rem; color: #475569; font-weight: 400; }
+        .sync-row { display: flex; gap: 6px; margin-top: 6px; }
+        .sync-row input { flex: 1; padding: 8px 10px; font-size: 0.85rem; }
+
+        .balance-box { background: #eef2f7; padding: 14px; border-radius: 12px; margin-bottom: 12px; text-align: center; }
+        .balance-box .label { font-size: 0.85rem; color: #64748b; }
+        .balance-box .amount { font-size: 1.7rem; font-weight: bold; color: #0f172a; margin-top: 4px; }
+        .accounts-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 18px; }
+        .account-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 6px; text-align: center; }
+        .account-card .acc-name { font-size: 0.75rem; color: #64748b; }
+        .account-card .acc-bal { font-size: 1rem; font-weight: bold; color: #1e293b; margin-top: 2px; }
+
+        .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; background: #f1f5f9; padding: 4px; border-radius: 10px; margin-bottom: 16px; }
+        .tab-btn { padding: 9px 6px; border: none; border-radius: 8px; background: transparent; color: #475569; font-weight: 600; font-size: 0.88rem; cursor: pointer; }
+        .tab-btn.active { background: #fff; color: #0284c7; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+        .panel { display: none; }
+        .panel.active { display: block; }
+
+        form { display: flex; flex-direction: column; gap: 11px; }
+        .form-group { display: flex; flex-direction: column; }
+        label { font-size: 0.85rem; margin-bottom: 4px; color: #475569; }
+        input, select { width: 100%; padding: 11px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.98rem; background: #fff; }
+        input:focus, select:focus { outline: none; border-color: #0284c7; }
+        .btn-primary { width: 100%; padding: 11px; background-color: #0284c7; color: #fff; font-weight: 600; border: none; border-radius: 8px; font-size: 0.98rem; cursor: pointer; margin-top: 4px; }
+        .btn-primary:hover { background-color: #0369a1; }
+        .btn-success { width: 100%; padding: 11px; background-color: #16a34a; color: #fff; font-weight: 600; border: none; border-radius: 8px; font-size: 0.95rem; cursor: pointer; margin-top: 10px; }
+        .btn-success:hover { background-color: #15803d; }
+        .btn-excel { padding: 8px 12px; background: #15803d; color: #fff; border: none; border-radius: 8px; font-size: 0.84rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+        .btn-excel:hover { background: #166534; }
+        .btn-secondary { padding: 7px 10px; background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.82rem; cursor: pointer; white-space: nowrap; }
+        .btn-edit-sm { padding: 4px 8px; background: #e0f2fe; color: #0369a1; border: none; border-radius: 6px; font-size: 0.78rem; cursor: pointer; }
+        .btn-danger-sm { padding: 4px 8px; background: #fee2e2; color: #b91c1c; border: none; border-radius: 6px; font-size: 0.78rem; cursor: pointer; }
+        .item-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+        .action-btns { display: flex; gap: 4px; }
+
+        .summary-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; margin-top: 12px; }
+        .summary-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
+        .stat-box { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; }
+        .stat-label { font-size: 0.78rem; color: #64748b; }
+        .stat-val { font-size: 1.05rem; font-weight: 700; margin-top: 2px; }
+        .cat-breakdown { font-size: 0.86rem; border-top: 1px dashed #cbd5e1; padding-top: 10px; }
+        .cat-row { display: flex; justify-content: space-between; padding: 4px 0; }
+
+        .section-header { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+        .record-item, .saved-item { display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 8px; border-bottom: 1px solid #f1f5f9; font-size: 0.88rem; gap: 8px; }
+        .record-main { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+        .record-meta { font-size: 0.76rem; color: #64748b; }
+        .plus { color: #16a34a; font-weight: 700; white-space: nowrap; }
+        .minus { color: #dc2626; font-weight: 700; white-space: nowrap; }
+        .transfer { color: #0284c7; font-weight: 700; white-space: nowrap; }
+        .empty-msg { font-size: 0.84rem; color: #94a3b8; padding: 8px 0; }
+
+        .modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+        .modal-backdrop.open { display: flex; }
+        .modal-card { background: #fff; width: 100%; max-width: 440px; border-radius: 14px; padding: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.18); max-height: 90vh; overflow-y: auto; }
+        .modal-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+        .btn-cancel { padding: 11px; background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; border-radius: 8px; font-weight: 600; cursor: pointer; }
+
+        .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 8px 16px; border-radius: 20px; font-size: 0.85rem; opacity: 0; pointer-events: none; transition: opacity 0.25s; z-index: 60; }
+        .toast.show { opacity: 1; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>學生隨身記帳小工具</h2>
+
+        <div class="sync-box">
+            <div class="sync-title">
+                <span>Google 試算表雲端同步</span>
+                <span class="sync-status" id="syncStatus">尚未設定網址（僅存本機）</span>
+            </div>
+            <input type="url" id="scriptUrlInput" placeholder="貼上 Apps Script 網址（https://script.google.com/macros/s/.../exec）">
+            <div class="sync-row">
+                <button type="button" class="btn-secondary" onclick="saveAndPullCloud()">儲存並讀取雲端</button>
+                <button type="button" class="btn-secondary" onclick="pullFromCloud(true)">重新同步</button>
+            </div>
+        </div>
+
+        <div class="balance-box">
+            <div class="label">總可用餘額</div>
+            <div class="amount" id="totalBalance">$0</div>
+        </div>
+
+        <div class="accounts-grid">
+            <div class="account-card">
+                <div class="acc-name">現金</div>
+                <div class="acc-bal" id="balCash">$0</div>
+            </div>
+            <div class="account-card">
+                <div class="acc-name">悠遊卡</div>
+                <div class="acc-bal" id="balEasyCard">$0</div>
+            </div>
+            <div class="account-card">
+                <div class="acc-name">學生福利卡</div>
+                <div class="acc-bal" id="balStudentCard">$0</div>
+            </div>
+        </div>
+
+        <div class="tabs">
+            <button type="button" class="tab-btn active" onclick="switchTab('record')">記帳輸入</button>
+            <button type="button" class="tab-btn" onclick="switchTab('weekly')">每週結算</button>
+            <button type="button" class="tab-btn" onclick="switchTab('monthly')">月結算</button>
+        </div>
+
+        <div id="panel-record" class="panel active">
+            <form id="ledgerForm">
+                <div class="form-group">
+                    <label for="date">日期</label>
+                    <input type="date" id="date" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="type">類型</label>
+                    <select id="type" onchange="updateCategoryOptions()">
+                        <option value="expense">支出</option>
+                        <option value="income">收入</option>
+                        <option value="topup">儲值（現金轉卡片）</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="category">項目</label>
+                    <select id="category"></select>
+                </div>
+
+                <div class="form-group" id="accountGroup">
+                    <label for="account">支付／收款帳戶</label>
+                    <select id="account">
+                        <option value="現金">現金</option>
+                        <option value="悠遊卡">悠遊卡</option>
+                        <option value="學生福利卡">學生福利卡</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="amount">金額</label>
+                    <input type="number" id="amount" min="1" step="1" placeholder="輸入金額" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="note">備註</label>
+                    <input type="text" id="note" placeholder="例如：晚餐便當、悠遊卡加值、福利社">
+                </div>
+
+                <button type="submit" class="btn-primary">新增紀錄</button>
+            </form>
+        </div>
+
+        <div id="panel-weekly" class="panel">
+            <div class="form-group">
+                <label for="weekPicker">選擇基準日期（自動計算該週一至週日）</label>
+                <input type="date" id="weekPicker" onchange="renderSettlement('weekly')">
+            </div>
+            <div id="weeklySummaryBox"></div>
+            <button type="button" class="btn-success" onclick="saveSettlement('weekly')">儲存這筆每週結算</button>
+        </div>
+
+        <div id="panel-monthly" class="panel">
+            <div class="form-group">
+                <label for="monthPicker">選擇結算月份</label>
+                <input type="month" id="monthPicker" onchange="renderSettlement('monthly')">
+            </div>
+            <div id="monthlySummaryBox"></div>
+            <button type="button" class="btn-success" onclick="saveSettlement('monthly')">儲存這筆月結算</button>
+        </div>
+
+        <div class="section-header">
+            <h3 style="margin:0;">已儲存的結算紀錄</h3>
+            <button type="button" class="btn-excel" onclick="exportExcel()">匯出 Excel 報表</button>
+        </div>
+        <div id="savedSettlementList"></div>
+
+        <div class="section-header">
+            <h3 style="margin:0;">記帳明細</h3>
+        </div>
+        <div id="recordList"></div>
+    </div>
+
+    <div id="editModal" class="modal-backdrop" onclick="closeEditModal(event)">
+        <div class="modal-card" onclick="event.stopPropagation()">
+            <h3>修改記帳紀錄</h3>
+            <form id="editForm">
+                <input type="hidden" id="editId">
+                <div class="form-group">
+                    <label for="editDate">日期</label>
+                    <input type="date" id="editDate" required>
+                </div>
+                <div class="form-group">
+                    <label for="editType">類型</label>
+                    <select id="editType" onchange="updateEditCategoryOptions()">
+                        <option value="expense">支出</option>
+                        <option value="income">收入</option>
+                        <option value="topup">儲值（現金轉卡片）</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="editCategory">項目</label>
+                    <select id="editCategory"></select>
+                </div>
+                <div class="form-group" id="editAccountGroup">
+                    <label for="editAccount">支付／收款帳戶</label>
+                    <select id="editAccount">
+                        <option value="現金">現金</option>
+                        <option value="悠遊卡">悠遊卡</option>
+                        <option value="學生福利卡">學生福利卡</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="editAmount">金額</label>
+                    <input type="number" id="editAmount" min="1" step="1" required>
+                </div>
+                <div class="form-group">
+                    <label for="editNote">備註</label>
+                    <input type="text" id="editNote" placeholder="例如：晚餐便當、悠遊卡加值">
+                </div>
+                <div class="modal-btns">
+                    <button type="button" class="btn-cancel" onclick="closeEditModal()">取消</button>
+                    <button type="submit" class="btn-primary" style="margin-top:0;">儲存修改</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+
+    <script>
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.add('show');
+            setTimeout(() => el.classList.remove('show'), 2400);
+        }
+
+        window.addEventListener('error', function(e) {
+            showToast('畫面發生小狀況：' + (e.message || '請重新整理'));
+        });
+
+        const STORAGE_KEY = 'student_ledger_cloud_v1';
+        const SCRIPT_URL_KEY = 'student_ledger_gs_url';
+
+        let state = {
+            balances: { '現金': 0, '悠遊卡': 0, '學生福利卡': 0 },
+            records: [],
+            settlements: []
+        };
+
+        try {
+            const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY));
+            if (parsed && typeof parsed === 'object') {
+                state = {
+                    balances: parsed.balances || { '現金': 0, '悠遊卡': 0, '學生福利卡': 0 },
+                    records: Array.isArray(parsed.records) ? parsed.records : [],
+                    settlements: Array.isArray(parsed.settlements) ? parsed.settlements : []
+                };
+            }
+        } catch (err) {
+            showToast('本機暫存讀取異常，已改以空白狀態啟動');
+        }
+
+        const categoryMap = {
+            expense: ['晚餐', '早餐', '午餐', '交通', '福利社消費', '飲料點心', '文具書籍', '其他支出'],
+            income: ['零用錢', '其他收入'],
+            topup: ['悠遊卡儲值', '學生福利卡儲值']
+        };
+
+        function getScriptUrl() {
+            const inputEl = document.getElementById('scriptUrlInput');
+            return ((inputEl ? inputEl.value : '') || localStorage.getItem(SCRIPT_URL_KEY) || '').trim();
+        }
+
+        function setSyncStatus(text) {
+            const el = document.getElementById('syncStatus');
+            if (el) el.textContent = text;
+        }
+
+        function persistLocal() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        }
+
+        async function pushToCloud() {
+            const url = getScriptUrl();
+            if (!url) return;
+            setSyncStatus('同步上傳中...');
+            try {
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({
+                        action: 'sync',
+                        records: state.records,
+                        settlements: state.settlements
+                    })
+                });
+                const data = await res.json();
+                if (data && Array.isArray(data.records)) {
+                    state.records = data.records;
+                    state.settlements = Array.isArray(data.settlements) ? data.settlements : state.settlements;
+                    persistLocal();
+                    render();
+                }
+                setSyncStatus('已同步至 Google 試算表');
+            } catch (err) {
+                setSyncStatus('雲端同步失敗（已存本機）');
+                showToast('雲端同步失敗，請檢查網址或網路');
+            }
+        }
+
+        async function pullFromCloud(showMsg = false) {
+            const url = getScriptUrl();
+            if (!url) {
+                if (showMsg) showToast('請先填入 Apps Script 網址');
+                return;
+            }
+            setSyncStatus('讀取雲端資料中...');
+            try {
+                const res = await fetch(url);
+                const data = await res.json();
+                if (data && Array.isArray(data.records)) {
+                    state.records = data.records;
+                    state.settlements = Array.isArray(data.settlements) ? data.settlements : [];
+                    persistLocal();
+                    render();
+                    setSyncStatus('已與 Google 試算表同步');
+                    if (showMsg) showToast('已更新最新雲端記帳資料');
+                }
+            } catch (err) {
+                setSyncStatus('讀取雲端失敗（顯示本機資料）');
+                if (showMsg) showToast('無法讀取雲端資料，請確認部署權限為「所有人」');
+            }
+        }
+
+        function saveAndPullCloud() {
+            const url = document.getElementById('scriptUrlInput').value.trim();
+            if (!url) {
+                localStorage.removeItem(SCRIPT_URL_KEY);
+                setSyncStatus('尚未設定網址（僅存本機）');
+                showToast('已清除雲端同步網址');
+                return;
+            }
+            localStorage.setItem(SCRIPT_URL_KEY, url);
+            pullFromCloud(true);
+        }
+
+        function todayISO() {
+            const now = new Date();
+            const y = now.getFullYear();
+            const m = String(now.getMonth() + 1).padStart(2, '0');
+            const d = String(now.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function currentMonthISO() {
+            return todayISO().slice(0, 7);
+        }
+
+        function normalizeDate(dateVal) {
+            if (!dateVal) return '';
+            const str = String(dateVal).trim();
+            if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+            const slashMatch = str.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})/);
+            if (slashMatch) {
+                return `${slashMatch[1]}-${String(slashMatch[2]).padStart(2, '0')}-${String(slashMatch[3]).padStart(2, '0')}`;
+            }
+            const dt = new Date(str);
+            if (!Number.isNaN(dt.getTime())) {
+                const y = dt.getFullYear();
+                const m = String(dt.getMonth() + 1).padStart(2, '0');
+                const d = String(dt.getDate()).padStart(2, '0');
+                return `${y}-${m}-${d}`;
+            }
+            return str.slice(0, 10);
+        }
+
+        function recalculateBalances() {
+            const bal = { '現金': 0, '悠遊卡': 0, '學生福利卡': 0 };
+            state.records.forEach(r => {
+                const amt = Number(r.amount) || 0;
+                if (r.type === 'income') {
+                    const acc = r.account || '現金';
+                    bal[acc] = (bal[acc] || 0) + amt;
+                    r.accountText = acc;
+                } else if (r.type === 'expense') {
+                    const acc = r.account || '現金';
+                    bal[acc] = (bal[acc] || 0) - amt;
+                    r.accountText = acc;
+                } else if (r.type === 'topup') {
+                    const targetCard = r.category === '學生福利卡儲值' ? '學生福利卡' : '悠遊卡';
+                    bal['現金'] = (bal['現金'] || 0) - amt;
+                    bal[targetCard] = (bal[targetCard] || 0) + amt;
+                    r.accountText = `現金 → ${targetCard}`;
+                }
+            });
+            state.balances = bal;
+        }
+
+        function switchTab(tab) {
+            document.querySelectorAll('.tab-btn').forEach((btn, idx) => {
+                const map = ['record', 'weekly', 'monthly'];
+                btn.classList.toggle('active', map[idx] === tab);
+            });
+            document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+            document.getElementById(`panel-${tab}`).classList.add('active');
+            if (tab === 'weekly') renderSettlement('weekly');
+            if (tab === 'monthly') renderSettlement('monthly');
+        }
+
+        function populateCategorySelect(selectEl, type, selectedValue) {
+            selectEl.innerHTML = '';
+            const list = categoryMap[type] || [];
+            list.forEach(item => {
+                const opt = document.createElement('option');
+                opt.value = item;
+                opt.textContent = item;
+                selectEl.appendChild(opt);
+            });
+            if (selectedValue && list.includes(selectedValue)) {
+                selectEl.value = selectedValue;
+            }
+        }
+
+        function updateCategoryOptions() {
+            const type = document.getElementById('type').value;
+            populateCategorySelect(document.getElementById('category'), type);
+            document.getElementById('accountGroup').style.display = type === 'topup' ? 'none' : 'flex';
+        }
+
+        function updateEditCategoryOptions(selectedCat) {
+            const type = document.getElementById('editType').value;
+            populateCategorySelect(document.getElementById('editCategory'), type, selectedCat);
+            document.getElementById('editAccountGroup').style.display = type === 'topup' ? 'none' : 'flex';
+        }
+
+        function openEditModal(id) {
+            const rec = state.records.find(r => String(r.id) === String(id));
+            if (!rec) return;
+            document.getElementById('editId').value = rec.id;
+            document.getElementById('editDate').value = normalizeDate(rec.date) || todayISO();
+            document.getElementById('editType').value = rec.type;
+            updateEditCategoryOptions(rec.category);
+            document.getElementById('editAccount').value = rec.account || '現金';
+            document.getElementById('editAmount').value = rec.amount;
+            document.getElementById('editNote').value = rec.note || '';
+            document.getElementById('editModal').classList.add('open');
+        }
+
+        function closeEditModal(event) {
+            if (event && event.target !== document.getElementById('editModal')) return;
+            document.getElementById('editModal').classList.remove('open');
+        }
+
+        function deleteRecord(id) {
+            state.records = state.records.filter(r => String(r.id) !== String(id));
+            recalculateBalances();
+            persistLocal();
+            render();
+            pushToCloud();
+            showToast('已刪除該筆紀錄並同步');
+        }
+
+        function getWeekRange(dateStr) {
+            const cleanDate = normalizeDate(dateStr) || todayISO();
+            const [y, m, d] = cleanDate.split('-').map(Number);
+            const dt = new Date(y, m - 1, d);
+            const day = dt.getDay();
+            const diffToMon = day === 0 ? -6 : 1 - day;
+            const mon = new Date(y, m - 1, d + diffToMon);
+            const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+
+            const fmt = (obj) => {
+                const yy = obj.getFullYear();
+                const mm = String(obj.getMonth() + 1).padStart(2, '0');
+                const dd = String(obj.getDate()).padStart(2, '0');
+                return `${yy}-${mm}-${dd}`;
+            };
+            return { start: fmt(mon), end: fmt(sun), label: `${fmt(mon)} ~ ${fmt(sun)}` };
+        }
+
+        function computePeriodSummary(mode) {
+            let filterFn, label;
+            if (mode === 'weekly') {
+                const baseDate = normalizeDate(document.getElementById('weekPicker').value) || todayISO();
+                const range = getWeekRange(baseDate);
+                label = `每週結算（${range.label}）`;
+                filterFn = (r) => {
+                    const d = normalizeDate(r.date);
+                    return d && d >= range.start && d <= range.end;
+                };
+            } else {
+                const monthVal = (document.getElementById('monthPicker').value || currentMonthISO()).slice(0, 7);
+                label = `月結算（${monthVal}）`;
+                filterFn = (r) => {
+                    const d = normalizeDate(r.date);
+                    return d && d.startsWith(monthVal);
+                };
+            }
+
+            const matched = state.records.filter(filterFn);
+            let income = 0, expense = 0, topup = 0;
+            const byCategory = {};
+
+            matched.forEach(r => {
+                const amt = Number(r.amount) || 0;
+                if (r.type === 'income') income += amt;
+                else if (r.type === 'expense') expense += amt;
+                else if (r.type === 'topup') topup += amt;
+
+                byCategory[r.category] = (byCategory[r.category] || 0) + amt;
+            });
+
+            return {
+                mode,
+                label,
+                savedAt: new Date().toLocaleString('zh-TW'),
+                count: matched.length,
+                income,
+                expense,
+                topup,
+                net: income - expense,
+                byCategory
+            };
+        }
+
+        function renderSettlement(mode) {
+            const s = computePeriodSummary(mode);
+            const targetId = mode === 'weekly' ? 'weeklySummaryBox' : 'monthlySummaryBox';
+            const catEntries = Object.entries(s.byCategory);
+            const catHtml = catEntries.length
+                ? catEntries.map(([k, v]) => `<div class="cat-row"><span>${k}</span><strong>$${v.toLocaleString()}</strong></div>`).join('')
+                : `<div class="empty-msg">此期間尚無記帳紀錄</div>`;
+
+            document.getElementById(targetId).innerHTML = `
+                <div class="summary-card">
+                    <div style="font-weight:700; margin-bottom:10px; color:#0f172a;">${s.label}（共 ${s.count} 筆）</div>
+                    <div class="summary-grid">
+                        <div class="stat-box">
+                            <div class="stat-label">期間總收入</div>
+                            <div class="stat-val plus">+$${s.income.toLocaleString()}</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="stat-label">期間總支出</div>
+                            <div class="stat-val minus">-$${s.expense.toLocaleString()}</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="stat-label">儲值金額（轉帳）</div>
+                            <div class="stat-val transfer">$${s.topup.toLocaleString()}</div>
+                        </div>
+                        <div class="stat-box">
+                            <div class="stat-label">收支淨結餘</div>
+                            <div class="stat-val" style="color:${s.net >= 0 ? '#16a34a' : '#dc2626'}">${s.net >= 0 ? '+' : '-'}$${Math.abs(s.net).toLocaleString()}</div>
+                        </div>
+                    </div>
+                    <div class="cat-breakdown">
+                        <div style="font-weight:600; margin-bottom:4px; color:#475569;">各項目統計</div>
+                        ${catHtml}
+                    </div>
+                </div>
+            `;
+        }
+
+        function saveSettlement(mode) {
+            const s = computePeriodSummary(mode);
+            state.settlements.unshift({
+                id: Date.now() + Math.floor(Math.random() * 1000),
+                ...s
+            });
+            persistLocal();
+            renderSavedSettlements();
+            pushToCloud();
+            showToast(`已儲存${mode === 'weekly' ? '每週' : '月'}結算紀錄`);
+        }
+
+        function deleteSettlement(id) {
+            state.settlements = state.settlements.filter(item => String(item.id) !== String(id));
+            persistLocal();
+            renderSavedSettlements();
+            pushToCloud();
+            showToast('已刪除該筆結算紀錄');
+        }
+
+        function renderSavedSettlements() {
+            const box = document.getElementById('savedSettlementList');
+            if (!state.settlements.length) {
+                box.innerHTML = '<div class="empty-msg">尚未儲存任何每週或月結算紀錄</div>';
+                return;
+            }
+            box.innerHTML = state.settlements.map(item => {
+                const cats = Object.entries(item.byCategory || {}).map(([k, v]) => `${k} $${Number(v).toLocaleString()}`).join('、');
+                return `
+                    <div class="saved-item">
+                        <div class="record-main">
+                            <div><strong>${item.label}</strong></div>
+                            <div class="record-meta">收入 +$${Number(item.income).toLocaleString()} ｜ 支出 -$${Number(item.expense).toLocaleString()} ｜ 儲值 $${Number(item.topup).toLocaleString()}</div>
+                            ${cats ? `<div class="record-meta">項目：${cats}</div>` : ''}
+                            <div class="record-meta">存檔時間：${item.savedAt}</div>
+                        </div>
+                        <button type="button" class="btn-danger-sm" onclick="deleteSettlement('${item.id}')">刪除</button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function render() {
+            recalculateBalances();
+            const { balances, records } = state;
+            const total = (balances['現金'] || 0) + (balances['悠遊卡'] || 0) + (balances['學生福利卡'] || 0);
+
+            document.getElementById('totalBalance').textContent = `$${total.toLocaleString()}`;
+            document.getElementById('balCash').textContent = `$${(balances['現金'] || 0).toLocaleString()}`;
+            document.getElementById('balEasyCard').textContent = `$${(balances['悠遊卡'] || 0).toLocaleString()}`;
+            document.getElementById('balStudentCard').textContent = `$${(balances['學生福利卡'] || 0).toLocaleString()}`;
+
+            const list = document.getElementById('recordList');
+            if (!records.length) {
+                list.innerHTML = '<div class="empty-msg">尚無記帳紀錄</div>';
+            } else {
+                list.innerHTML = records.map(r => {
+                    const amtClass = r.type === 'income' ? 'plus' : (r.type === 'expense' ? 'minus' : 'transfer');
+                    const sign = r.type === 'income' ? '+' : (r.type === 'expense' ? '-' : '轉');
+                    const cleanDate = normalizeDate(r.date) || r.date || '';
+                    return `
+                        <div class="record-item">
+                            <div class="record-main">
+                                <div><strong>${r.category}</strong> ${r.note ? `— ${r.note}` : ''}</div>
+                                <div class="record-meta">${r.accountText}・${cleanDate}</div>
+                            </div>
+                            <div class="item-actions">
+                                <div class="${amtClass}">${sign}$${Number(r.amount).toLocaleString()}</div>
+                                <div class="action-btns">
+                                    <button type="button" class="btn-edit-sm" onclick="openEditModal('${r.id}')">編輯</button>
+                                    <button type="button" class="btn-danger-sm" onclick="deleteRecord('${r.id}')">刪除</button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            renderSavedSettlements();
+            renderSettlement('weekly');
+            renderSettlement('monthly');
+        }
+
+        function csvEscape(val) {
+            const str = String(val ?? '').replace(/"/g, '""');
+            return `"${str}"`;
+        }
+
+        function downloadCsv(filename, headers, rows) {
+            const lines = [
+                headers.map(csvEscape).join(','),
+                ...rows.map(r => r.map(csvEscape).join(','))
+            ];
+            const blob = new Blob(['\uFEFF' + lines.join('\r\n')], {
+                type: 'text/csv;charset=utf-8;'
+            });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function exportExcel() {
+            const weeklyItems = state.settlements.filter(s => s.mode === 'weekly');
+            const monthlyItems = state.settlements.filter(s => s.mode === 'monthly');
+
+            const weeklyHeaders = ['結算週期', '總收入', '總支出', '儲值金額', '收支淨結餘', '筆數', '各項目收支明細', '存檔時間'];
+            const weeklyRows = weeklyItems.length
+                ? weeklyItems.map(s => [
+                    s.label,
+                    Number(s.income) || 0,
+                    Number(s.expense) || 0,
+                    Number(s.topup) || 0,
+                    Number(s.net) || 0,
+                    Number(s.count) || 0,
+                    Object.entries(s.byCategory || {}).map(([k, v]) => `${k}: $${Number(v).toLocaleString()}`).join(' / '),
+                    s.savedAt || ''
+                ])
+                : [['尚未儲存每週結算', 0, 0, 0, 0, 0, '', '']];
+
+            const monthlyHeaders = ['結算月份', '總收入', '總支出', '儲值金額', '收支淨結餘', '筆數', '各項目收支明細', '存檔時間'];
+            const monthlyRows = monthlyItems.length
+                ? monthlyItems.map(s => [
+                    s.label,
+                    Number(s.income) || 0,
+                    Number(s.expense) || 0,
+                    Number(s.topup) || 0,
+                    Number(s.net) || 0,
+                    Number(s.count) || 0,
+                    Object.entries(s.byCategory || {}).map(([k, v]) => `${k}: $${Number(v).toLocaleString()}`).join(' / '),
+                    s.savedAt || ''
+                ])
+                : [['尚未儲存每月結算', 0, 0, 0, 0, 0, '', '']];
+
+            const detailHeaders = ['日期', '收支類型', '項目分類', '帳戶', '收入金額', '支出金額', '儲值金額', '備註'];
+            const detailRows = state.records.length
+                ? state.records.map(r => {
+                    const amt = Number(r.amount) || 0;
+                    const typeLabel = r.type === 'income' ? '收入' : (r.type === 'expense' ? '支出' : '儲值');
+                    return [
+                        normalizeDate(r.date) || r.date || '',
+                        typeLabel,
+                        r.category || '',
+                        r.accountText || r.account || '',
+                        r.type === 'income' ? amt : 0,
+                        r.type === 'expense' ? amt : 0,
+                        r.type === 'topup' ? amt : 0,
+                        r.note || ''
+                    ];
+                })
+                : [['尚無記帳明細', '', '', '', 0, 0, 0, '']];
+
+            downloadCsv(`每週結算_${todayISO()}.csv`, weeklyHeaders, weeklyRows);
+            setTimeout(() => {
+                downloadCsv(`每月結算_${todayISO()}.csv`, monthlyHeaders, monthlyRows);
+            }, 250);
+            setTimeout(() => {
+                downloadCsv(`記帳明細_${todayISO()}.csv`, detailHeaders, detailRows);
+            }, 500);
+
+            showToast('已分別下載「每週結算」、「每月結算」與「記帳明細」CSV 檔');
+        }
+
+        document.getElementById('ledgerForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const date = normalizeDate(document.getElementById('date').value) || todayISO();
+            const type = document.getElementById('type').value;
+            const category = document.getElementById('category').value;
+            const account = document.getElementById('account').value;
+            const amount = parseInt(document.getElementById('amount').value, 10);
+            const note = document.getElementById('note').value.trim();
+
+            state.records.unshift({
+                id: Date.now() + Math.floor(Math.random() * 1000),
+                date,
+                type,
+                category,
+                account,
+                amount,
+                note,
+                accountText: ''
+            });
+            recalculateBalances();
+            persistLocal();
+            render();
+            pushToCloud();
+            this.reset();
+            document.getElementById('date').value = todayISO();
+            updateCategoryOptions();
+            showToast('已新增記帳紀錄');
+        });
+
+        document.getElementById('editForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const id = document.getElementById('editId').value;
+            const idx = state.records.findIndex(r => String(r.id) === String(id));
+            if (idx === -1) return;
+
+            state.records[idx] = {
+                ...state.records[idx],
+                date: normalizeDate(document.getElementById('editDate').value) || todayISO(),
+                type: document.getElementById('editType').value,
+                category: document.getElementById('editCategory').value,
+                account: document.getElementById('editAccount').value,
+                amount: parseInt(document.getElementById('editAmount').value, 10),
+                note: document.getElementById('editNote').value.trim()
+            };
+
+            recalculateBalances();
+            persistLocal();
+            render();
+            pushToCloud();
+            closeEditModal();
+            showToast('已更新記帳紀錄與餘額');
+        });
+
+        document.getElementById('date').value = todayISO();
+        document.getElementById('weekPicker').value = todayISO();
+        document.getElementById('monthPicker').value = currentMonthISO();
+        updateCategoryOptions();
+        render();
+
+        const savedUrl = localStorage.getItem(SCRIPT_URL_KEY) || '';
+        if (savedUrl) {
+            document.getElementById('scriptUrlInput').value = savedUrl;
+            setSyncStatus('已載入同步網址');
+            pullFromCloud(false);
+        }
+    </script>
+</body>
+</html>
