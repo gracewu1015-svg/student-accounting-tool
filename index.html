@@ -681,33 +681,68 @@
             const weeklyItems = state.settlements.filter(s => s.mode === 'weekly');
             const monthlyItems = state.settlements.filter(s => s.mode === 'monthly');
 
-            const weeklyHeaders = ['結算週期', '總收入', '總支出', '儲值金額', '收支淨結餘', '筆數', '各項目收支明細', '存檔時間'];
-            const weeklyRows = weeklyItems.length
-                ? weeklyItems.map(s => [
-                    s.label,
-                    Number(s.income) || 0,
-                    Number(s.expense) || 0,
-                    Number(s.topup) || 0,
-                    Number(s.net) || 0,
-                    Number(s.count) || 0,
-                    Object.entries(s.byCategory || {}).map(([k, v]) => `${k}: $${Number(v).toLocaleString()}`).join(' / '),
-                    s.savedAt || ''
-                ])
-                : [['尚未儲存每週結算', 0, 0, 0, 0, 0, '', '']];
+            const baseCategories = [
+                ...(categoryMap.expense || []),
+                ...(categoryMap.income || []),
+                ...(categoryMap.topup || [])
+            ];
 
-            const monthlyHeaders = ['結算月份', '總收入', '總支出', '儲值金額', '收支淨結餘', '筆數', '各項目收支明細', '存檔時間'];
-            const monthlyRows = monthlyItems.length
-                ? monthlyItems.map(s => [
-                    s.label,
-                    Number(s.income) || 0,
-                    Number(s.expense) || 0,
-                    Number(s.topup) || 0,
-                    Number(s.net) || 0,
-                    Number(s.count) || 0,
-                    Object.entries(s.byCategory || {}).map(([k, v]) => `${k}: $${Number(v).toLocaleString()}`).join(' / '),
-                    s.savedAt || ''
-                ])
-                : [['尚未儲存每月結算', 0, 0, 0, 0, 0, '', '']];
+            function collectCategoryColumns(items) {
+                const extraCategories = [];
+                items.forEach(s => {
+                    Object.keys(s.byCategory || {}).forEach(cat => {
+                        if (!baseCategories.includes(cat) && !extraCategories.includes(cat)) {
+                            extraCategories.push(cat);
+                        }
+                    });
+                });
+                return [...baseCategories, ...extraCategories];
+            }
+
+            function buildSummaryCsv(items, periodHeader) {
+                const catCols = collectCategoryColumns(items);
+                const headers = [
+                    periodHeader,
+                    '總收入',
+                    '總支出',
+                    '儲值金額',
+                    '收支淨結餘',
+                    '筆數',
+                    ...catCols,
+                    '存檔時間'
+                ];
+
+                if (!items.length) {
+                    return {
+                        headers,
+                        rows: [[
+                            periodHeader === '結算週期' ? '尚未儲存每週結算' : '尚未儲存每月結算',
+                            0, 0, 0, 0, 0,
+                            ...catCols.map(() => 0),
+                            ''
+                        ]]
+                    };
+                }
+
+                const rows = items.map(s => {
+                    const byCat = s.byCategory || {};
+                    return [
+                        s.label || '',
+                        Number(s.income) || 0,
+                        Number(s.expense) || 0,
+                        Number(s.topup) || 0,
+                        Number(s.net) || 0,
+                        Number(s.count) || 0,
+                        ...catCols.map(cat => Number(byCat[cat]) || 0),
+                        s.savedAt || ''
+                    ];
+                });
+
+                return { headers, rows };
+            }
+
+            const weeklyCsv = buildSummaryCsv(weeklyItems, '結算週期');
+            const monthlyCsv = buildSummaryCsv(monthlyItems, '結算月份');
 
             const detailHeaders = ['日期', '收支類型', '項目分類', '帳戶', '收入金額', '支出金額', '儲值金額', '備註'];
             const detailRows = state.records.length
@@ -727,9 +762,9 @@
                 })
                 : [['尚無記帳明細', '', '', '', 0, 0, 0, '']];
 
-            downloadCsv(`每週結算_${todayISO()}.csv`, weeklyHeaders, weeklyRows);
+            downloadCsv(`每週結算_${todayISO()}.csv`, weeklyCsv.headers, weeklyCsv.rows);
             setTimeout(() => {
-                downloadCsv(`每月結算_${todayISO()}.csv`, monthlyHeaders, monthlyRows);
+                downloadCsv(`每月結算_${todayISO()}.csv`, monthlyCsv.headers, monthlyCsv.rows);
             }, 250);
             setTimeout(() => {
                 downloadCsv(`記帳明細_${todayISO()}.csv`, detailHeaders, detailRows);
